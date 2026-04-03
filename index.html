@@ -390,19 +390,19 @@
             return '#ef4444';
         }
 
-        function calculateWeatherScore(temp, humidity, windSpeed, weatherCode) {
-            // Temperature score (ideal: 18-26 C)
+        function calculateWeatherScore(temp, humidity, windSpeed, weatherCode, aqi) {
+            // Temperature score (ideal: 70°F / 21.1°C is a perfect 10)
+            const ideal = 21.1;
             let tempScore;
-            if (temp >= 18 && temp <= 26) {
+            const diff = Math.abs(temp - ideal);
+            if (diff <= 3) {
                 tempScore = 10;
-            } else if (temp >= 10 && temp < 18) {
-                tempScore = 10 - ((18 - temp) / 8) * 6;
-            } else if (temp > 26 && temp <= 35) {
-                tempScore = 10 - ((temp - 26) / 9) * 6;
-            } else if (temp < 10) {
-                tempScore = Math.max(0, 4 - ((10 - temp) / 10) * 4);
+            } else if (diff <= 10) {
+                tempScore = 10 - ((diff - 3) / 7) * 5;
+            } else if (diff <= 20) {
+                tempScore = 5 - ((diff - 10) / 10) * 4;
             } else {
-                tempScore = Math.max(0, 4 - ((temp - 35) / 10) * 4);
+                tempScore = Math.max(0, 1 - ((diff - 20) / 15));
             }
 
             // Humidity score (ideal: 30-60%)
@@ -436,7 +436,19 @@
             else if ([63, 71, 85].includes(weatherCode)) precipScore = 2;
             else precipScore = 1;
 
-            const weighted = tempScore * 0.35 + humidScore * 0.2 + windScore * 0.2 + precipScore * 0.25;
+            // AQI score (US EPA index: 0-50 good, 51-100 moderate, 101-150 unhealthy for sensitive, 151+ bad)
+            let aqiScore = 10;
+            if (aqi !== null && aqi !== undefined) {
+                if (aqi <= 25) aqiScore = 10;
+                else if (aqi <= 50) aqiScore = 9;
+                else if (aqi <= 75) aqiScore = 7;
+                else if (aqi <= 100) aqiScore = 5;
+                else if (aqi <= 150) aqiScore = 3;
+                else if (aqi <= 200) aqiScore = 1;
+                else aqiScore = 0;
+            }
+
+            const weighted = tempScore * 0.30 + humidScore * 0.15 + windScore * 0.15 + precipScore * 0.20 + aqiScore * 0.20;
             return Math.round(Math.min(10, Math.max(1, weighted)));
         }
 
@@ -488,6 +500,27 @@
             return res.json();
         }
 
+        async function fetchAQI(lat, lng) {
+            try {
+                const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lng}&current=us_aqi`;
+                const res = await fetch(url);
+                if (!res.ok) return null;
+                const data = await res.json();
+                return data.current?.us_aqi ?? null;
+            } catch {
+                return null;
+            }
+        }
+
+        function aqiLabel(aqi) {
+            if (aqi === null || aqi === undefined) return 'N/A';
+            if (aqi <= 50) return `${aqi} (Good)`;
+            if (aqi <= 100) return `${aqi} (Moderate)`;
+            if (aqi <= 150) return `${aqi} (Unhealthy*)`;
+            if (aqi <= 200) return `${aqi} (Unhealthy)`;
+            return `${aqi} (Hazardous)`;
+        }
+
         async function handleMapClick(e) {
             const { lat, lng } = e.latlng;
             const loading = document.getElementById('loading');
@@ -497,26 +530,29 @@
             document.getElementById('map-hint').classList.add('hidden');
 
             try {
-                const [weather, locationName] = await Promise.all([
+                const [weather, locationName, aqi] = await Promise.all([
                     fetchWeather(lat, lng),
-                    reverseGeocode(lat, lng)
+                    reverseGeocode(lat, lng),
+                    fetchAQI(lat, lng)
                 ]);
 
                 const current = weather.current;
                 const temp = current.temperature_2m;
+                const tempF = Math.round(temp * 9/5 + 32);
                 const humidity = current.relative_humidity_2m;
                 const windSpeed = current.wind_speed_10m;
                 const weatherCode = current.weather_code;
                 const feelsLike = current.apparent_temperature;
+                const feelsLikeF = Math.round(feelsLike * 9/5 + 32);
                 const precipitation = current.precipitation;
 
-                const score = calculateWeatherScore(temp, humidity, windSpeed, weatherCode);
+                const score = calculateWeatherScore(temp, humidity, windSpeed, weatherCode, aqi);
                 const forecast = wmoCodes[weatherCode] || 'Unknown';
 
                 const id = ++idCounter;
                 const entry = {
-                    id, lat, lng, locationName, temp, humidity, windSpeed,
-                    weatherCode, feelsLike, precipitation, score, forecast,
+                    id, lat, lng, locationName, temp, tempF, humidity, windSpeed,
+                    weatherCode, feelsLike, feelsLikeF, precipitation, score, forecast, aqi,
                     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                 };
 
@@ -531,8 +567,9 @@
                         <div class="popup-score" style="color: ${colors.text}">${score}/10</div>
                         <div class="popup-details">
                             ${forecast}<br>
-                            ${temp}°C (feels like ${feelsLike}°C)<br>
-                            Humidity: ${humidity}% | Wind: ${windSpeed} km/h
+                            ${tempF}°F (feels like ${feelsLikeF}°F)<br>
+                            Humidity: ${humidity}% | Wind: ${windSpeed} km/h<br>
+                            AQI: ${aqiLabel(aqi)}
                         </div>
                     </div>
                 `, { className: 'score-popup', maxWidth: 220 });
@@ -577,11 +614,12 @@
                             </div>
                         </div>
                         <div class="card-details">
-                            <div class="detail-item"><span class="label">Temp</span> <span class="value">${entry.temp}°C</span></div>
-                            <div class="detail-item"><span class="label">Feels</span> <span class="value">${entry.feelsLike}°C</span></div>
+                            <div class="detail-item"><span class="label">Temp</span> <span class="value">${entry.tempF}°F</span></div>
+                            <div class="detail-item"><span class="label">Feels</span> <span class="value">${entry.feelsLikeF}°F</span></div>
                             <div class="detail-item"><span class="label">Humidity</span> <span class="value">${entry.humidity}%</span></div>
                             <div class="detail-item"><span class="label">Wind</span> <span class="value">${entry.windSpeed} km/h</span></div>
                             <div class="detail-item"><span class="label">Precip</span> <span class="value">${entry.precipitation} mm</span></div>
+                            <div class="detail-item"><span class="label">AQI</span> <span class="value">${aqiLabel(entry.aqi)}</span></div>
                         </div>
                         <div class="card-forecast">${entry.forecast}</div>
                     </div>
