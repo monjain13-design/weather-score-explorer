@@ -257,6 +257,7 @@
         @keyframes spin { to { transform: rotate(360deg); } }
 
         .leaflet-container { background: #0f172a; }
+        .bright-labels { filter: brightness(2.2) saturate(0.5); }
 
         .map-hint {
             position: absolute;
@@ -355,9 +356,14 @@
 
         L.control.zoom({ position: 'topright' }).addTo(map);
 
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
             maxZoom: 19
+        }).addTo(map);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png', {
+            maxZoom: 19,
+            className: 'bright-labels'
         }).addTo(map);
 
         let history = [];
