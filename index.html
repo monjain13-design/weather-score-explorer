@@ -361,10 +361,38 @@
             maxZoom: 19
         }).addTo(map);
 
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png', {
-            maxZoom: 19,
-            className: 'bright-labels'
-        }).addTo(map);
+        // Country colors - unique hue per country using golden angle for max separation
+        const countryColors = {};
+        let hueIndex = 0;
+        function getCountryColor(id) {
+            if (!countryColors[id]) {
+                const hue = (hueIndex * 137.508) % 360; // golden angle
+                countryColors[id] = `hsl(${hue}, 50%, 25%)`;
+                hueIndex++;
+            }
+            return countryColors[id];
+        }
+
+        // Load country boundaries
+        fetch('https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson')
+            .then(r => r.json())
+            .then(data => {
+                L.geoJSON(data, {
+                    style: feature => ({
+                        fillColor: getCountryColor(feature.properties.ADMIN || feature.properties.name),
+                        fillOpacity: 0.6,
+                        weight: 0.5,
+                        color: '#1e293b'
+                    }),
+                    interactive: false
+                }).addTo(map);
+
+                // Re-add labels on top
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png', {
+                    maxZoom: 19,
+                    className: 'bright-labels'
+                }).addTo(map);
+            });
 
         let history = [];
         let markers = {};
