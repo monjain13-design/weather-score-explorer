@@ -436,16 +436,10 @@
             else if ([63, 71, 85].includes(weatherCode)) precipScore = 2;
             else precipScore = 1;
 
-            // AQI score (US EPA index: 0-50 good, 51-100 moderate, 101-150 unhealthy for sensitive, 151+ bad)
+            // AQI score: 0 = perfect 10, scales linearly down. AQI 200+ = 0
             let aqiScore = 10;
             if (aqi !== null && aqi !== undefined) {
-                if (aqi <= 25) aqiScore = 10;
-                else if (aqi <= 50) aqiScore = 9;
-                else if (aqi <= 75) aqiScore = 7;
-                else if (aqi <= 100) aqiScore = 5;
-                else if (aqi <= 150) aqiScore = 3;
-                else if (aqi <= 200) aqiScore = 1;
-                else aqiScore = 0;
+                aqiScore = Math.max(0, 10 - (aqi / 20));
             }
 
             const weighted = tempScore * 0.30 + humidScore * 0.15 + windScore * 0.15 + precipScore * 0.20 + aqiScore * 0.20;
